@@ -2,6 +2,8 @@
 @using System.Globalization
 @implements IDisposable
 @inject CartSession Cart
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
 
 <PageTitle>Your gift basket | Yaara Frames &amp; Gifts</PageTitle>
 
@@ -128,10 +130,10 @@
                         <strong>₹@cart.GrandTotal.ToString("N0", CultureInfo.GetCultureInfo("en-IN"))</strong>
                     </div>
                     <p class="cart-taxes-note">Taxes included. Final delivery details can be confirmed at checkout.</p>
-                    <button class="button cart-checkout-button" disabled aria-describedby="checkout-note">
-                        Checkout coming soon
+                    <button class="button cart-checkout-button" disabled="@isUpdating" @onclick="StartCheckoutAsync" aria-describedby="checkout-note">
+                        Proceed to Checkout
                     </button>
-                    <p class="checkout-note" id="checkout-note">We’re preparing a secure checkout experience. No payment will be taken here.</p>
+                    <p class="checkout-note" id="checkout-note">Secure checkout for delivery or shop pickup.</p>
                     <a class="cart-continue-link" href="/shop">Continue Shopping <span aria-hidden="true">↗</span></a>
                 </aside>
             </div>
@@ -218,6 +220,25 @@
     }
 
     private void OnCartChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task StartCheckoutAsync()
+    {
+        await Cart.InitializeAsync();
+        if (Cart.Cart is null || Cart.Cart.Items.Count == 0)
+        {
+            actionError = "Your gift basket is empty.";
+            return;
+        }
+
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        if (!authState.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo($"/sign-in?returnUrl={Uri.EscapeDataString("/checkout")}");
+            return;
+        }
+
+        Navigation.NavigateTo("/checkout");
+    }
 
     private static decimal ShippingRemaining(CartDto cart) =>
         Math.Max(0m, FreeShippingThreshold - cart.Subtotal);

@@ -552,7 +552,7 @@
         [Range(typeof(decimal), "0.01", "9999999999999999.99")]
         public decimal Price { get; set; }
 
-        [Url, StringLength(500)]
+        [StringLength(500)]
         public string ImageUrl { get; set; } = string.Empty;
 
         public bool HasSelectedImage { get; set; }
@@ -572,6 +572,12 @@
             {
                 yield return new ValidationResult(
                     "Upload an image or enter an image URL.",
+                    [nameof(ImageUrl)]);
+            }
+            else if (!HasSelectedImage && !new UrlAttribute().IsValid(ImageUrl))
+            {
+                yield return new ValidationResult(
+                    "Image URL must be a fully qualified URL.",
                     [nameof(ImageUrl)]);
             }
         }

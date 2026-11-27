@@ -1,0 +1,11 @@
+@inject NavigationManager Navigation
+
+<p>Redirecting to sign in…</p>
+
+@code {
+    protected override void OnInitialized()
+    {
+        var requestedPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        Navigation.NavigateTo($"/sign-in?returnUrl={Uri.EscapeDataString(requestedPath)}", forceLoad: true);
+    }
+}

@@ -31,6 +31,7 @@ desktop.ini
 # Publish output
 publish/
 artifacts/
+wwwroot/uploads/profiles/
 
 # Docker
 docker-compose.override.yml

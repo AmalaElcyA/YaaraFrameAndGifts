@@ -1,0 +1,402 @@
+@page "/checkout"
+@attribute [Authorize]
+@inject CartSession Cart
+@inject ICheckoutService Checkout
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using System.Globalization
+
+<PageTitle>Checkout | Yaara Frames &amp; Gifts</PageTitle>
+
+<section class="checkout-page section-wrap">
+    @if (isLoading)
+    {
+        <div class="checkout-loading" role="status">Preparing your secure checkout…</div>
+    }
+    else if (Cart.Cart is null || Cart.Cart.Items.Count == 0)
+    {
+        <div class="checkout-empty">
+            <h1>Your basket is empty</h1>
+            <p>Add a gift before continuing to checkout.</p>
+            <a class="checkout-primary" href="/shop">Continue shopping</a>
+        </div>
+    }
+    else
+    {
+        <div class="checkout-heading">
+            <p class="eyebrow">Safe &amp; thoughtful delivery</p>
+            <h1>Checkout</h1>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="checkout-alert" role="alert">@errorMessage</div>
+        }
+
+        <div class="checkout-layout">
+            <div class="checkout-form">
+                <section class="checkout-section">
+                    <div class="checkout-section-heading"><span>1</span><h2>Delivery method</h2></div>
+                    <div class="checkout-choice-grid">
+                        <button type="button" class="checkout-choice @(deliveryMethod == "HomeDelivery" ? "selected" : "")"
+                                @onclick='() => SelectDeliveryAsync("HomeDelivery")'>
+                            <strong>Home delivery</strong>
+                            <span>Delivered to your address</span>
+                        </button>
+                        <button type="button" class="checkout-choice @(deliveryMethod == "Pickup" ? "selected" : "")"
+                                @onclick='() => SelectDeliveryAsync("Pickup")'>
+                            <strong>Shop pickup</strong>
+                            <span>Collect from Yaara</span>
+                        </button>
+                    </div>
+                </section>
+
+                @code {
+                    private static readonly CultureInfo IndianCulture = CultureInfo.GetCultureInfo("en-IN");
+                    private readonly List<CustomerAddressDto> addresses = [];
+                    private CustomerAddressRequest addressForm = new();
+                    private dynamic pickup = new
+                    {
+                        Name = "Yaara Frames & Gifts",
+                        Address = (string?)null,
+                        ContactNumber = (string?)null,
+                        BusinessHours = (string?)null,
+                        PickupInstructions = (string?)null
+                    };
+                    private string deliveryMethod = "HomeDelivery";
+                    private string paymentMethod = "COD";
+                    private int? selectedAddressId;
+                    private bool showAddressForm;
+                    private bool isLoading = true;
+                    private bool isSavingAddress;
+                    private bool isPlacingOrder;
+                    private string? errorMessage;
+                    private string? shippingMessage;
+                    private ShippingQuoteDto? quote;
+                    private decimal subtotal;
+                    private decimal shippingFee;
+                    private decimal discount;
+                    private decimal grandTotal;
+                    private string? userId;
+                    private DotNetObjectReference<CheckoutPage>? dotNetRef;
+
+                    protected override async Task OnAfterRenderAsync(bool firstRender)
+                    {
+                        if (!firstRender)
+                        {
+                            return;
+                        }
+                        await Cart.InitializeAsync();
+                        dotNetRef = DotNetObjectReference.Create(this);
+                        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+                        userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+                        if (string.IsNullOrWhiteSpace(userId))
+                        {
+                            Navigation.NavigateTo($"/sign-in?returnUrl={Uri.EscapeDataString("/checkout")}");
+                            return;
+                        }
+                        await LoadAsync();
+                    }
+
+                    private async Task LoadAsync()
+                    {
+                        try
+                        {
+                            var loaded = await Checkout.GetAddressesAsync(userId!, CancellationToken.None);
+                            addresses.Clear();
+                            addresses.AddRange(loaded);
+                            var defaultAddress = addresses.FirstOrDefault(address => address.IsDefault) ?? addresses.FirstOrDefault();
+                            if (defaultAddress is not null)
+                            {
+                                await SelectAddressAsync(defaultAddress);
+                            }
+                            await RefreshShopPickupAsync();
+                            await RefreshTotalsAsync();
+                        }
+                        catch (Exception)
+                        {
+                            errorMessage = "We couldn't prepare checkout. Please try again.";
+                        }
+                        finally
+                        {
+                            isLoading = false;
+                            await InvokeAsync(StateHasChanged);
+                        }
+                    }
+
+                    private async Task RefreshShopPickupAsync()
+                    {
+                        var shop = Checkout.GetShopPickup();
+                        pickup = shop;
+                    }
+
+                    private async Task SelectDeliveryAsync(string method)
+                    {
+                        deliveryMethod = method;
+                        await RefreshTotalsAsync();
+                    }
+
+                    private async Task SelectAddressAsync(CustomerAddressDto address)
+                    {
+                        selectedAddressId = address.AddressId;
+                        addressForm = new CustomerAddressRequest
+                        {
+                            FullName = address.FullName,
+                            MobileNumber = address.MobileNumber,
+                            AlternateMobileNumber = address.AlternateMobileNumber,
+                            DoorNumber = address.DoorNumber,
+                            BuildingName = address.BuildingName,
+                            StreetName = address.StreetName,
+                            Area = address.Area,
+                            Landmark = address.Landmark,
+                            City = address.City,
+                            District = address.District,
+                            State = address.State,
+                            PinCode = address.PinCode,
+                            Country = address.Country,
+                            DeliveryInstructions = address.DeliveryInstructions,
+                            IsDefault = address.IsDefault
+                        };
+                        await RefreshTotalsAsync();
+                    }
+
+                    private async Task SaveAddressAsync()
+                    {
+                        isSavingAddress = true;
+                        errorMessage = null;
+                        try
+                        {
+                            var saved = await Checkout.SaveAddressAsync(userId!, addressForm, null, CancellationToken.None);
+                            if (!addresses.Any(address => address.AddressId == saved.AddressId))
+                            {
+                                addresses.Add(saved);
+                            }
+                            selectedAddressId = saved.AddressId;
+                            showAddressForm = false;
+                            await RefreshTotalsAsync();
+                        }
+                        catch (InvalidOperationException exception)
+                        {
+                            errorMessage = exception.Message;
+                        }
+                        finally
+                        {
+                            isSavingAddress = false;
+                        }
+                    }
+
+                    private async Task RefreshTotalsAsync()
+                    {
+                        if (Cart.Cart is null)
+                        {
+                            return;
+                        }
+                        subtotal = Cart.Cart.Items.Sum(item => item.LineTotal);
+                        var pinCode = selectedAddressId is int
+                            ? addresses.FirstOrDefault(address => address.AddressId == selectedAddressId)?.PinCode
+                            : addressForm.PinCode;
+                        quote = await Checkout.QuoteShippingAsync(
+                            Cart.Cart.Id, deliveryMethod, pinCode, CancellationToken.None);
+                        shippingFee = quote.ShippingFee;
+                        discount = 0m;
+                        grandTotal = subtotal + shippingFee - discount;
+                        shippingMessage = quote.Message;
+                    }
+
+                    private async Task PlaceOrderAsync()
+                    {
+                        if (isPlacingOrder)
+                        {
+                            return;
+                        }
+                        isPlacingOrder = true;
+                        errorMessage = null;
+                        try
+                        {
+                            if (Cart.Cart is null)
+                            {
+                                throw new InvalidOperationException("Your cart is empty.");
+                            }
+                            var request = new PlaceOrderRequest
+                            {
+                                CartId = Cart.Cart.Id,
+                                DeliveryMethod = deliveryMethod,
+                                AddressId = deliveryMethod == "HomeDelivery" ? selectedAddressId : null,
+                                Address = deliveryMethod == "HomeDelivery" && selectedAddressId is null
+                                    ? addressForm
+                                    : null,
+                                SaveAddress = deliveryMethod == "HomeDelivery"
+                                    && selectedAddressId is null
+                                    && addressForm.IsDefault,
+                                PaymentMethod = paymentMethod,
+                                IdempotencyKey = $"checkout-{Cart.Cart.Id:D}"
+                            };
+                            var result = await Checkout.PlaceOrderAsync(userId!, request, CancellationToken.None);
+                            if (paymentMethod == "COD")
+                            {
+                                await Cart.ClearAsync();
+                                Navigation.NavigateTo($"/order-confirmation/{result.OrderId}");
+                                return;
+                            }
+                            if (string.IsNullOrWhiteSpace(result.RazorpayOrderId) || string.IsNullOrWhiteSpace(result.RazorpayKeyId))
+                            {
+                                throw new InvalidOperationException("Razorpay payment setup is incomplete.");
+                            }
+                            await JS.InvokeVoidAsync("yaaraRazorpay.open", new
+                            {
+                                key = result.RazorpayKeyId,
+                                amount = Convert.ToInt64(decimal.Round(result.GrandTotal, 2) * 100m),
+                                currency = "INR",
+                                name = "Yaara Frames & Gifts",
+                                description = result.OrderNumber,
+                                order_id = result.RazorpayOrderId,
+                            }, dotNetRef, result.OrderId);
+                        }
+                        catch (InvalidOperationException exception)
+                        {
+                            errorMessage = exception.Message;
+                        }
+                        catch (Exception)
+                        {
+                            errorMessage = "We couldn't place the order. Please try again.";
+                        }
+                        finally
+                        {
+                            isPlacingOrder = false;
+                        }
+                    }
+
+                    [JSInvokable]
+                    public async Task RazorpayCompleted(string razorpayPaymentId, string razorpayOrderId, string razorpaySignature, Guid orderId)
+                    {
+                        var result = await Checkout.VerifyPaymentAsync(userId!, new VerifyPaymentRequest
+                        {
+                            OrderId = orderId,
+                            RazorpayPaymentId = razorpayPaymentId,
+                            RazorpayOrderId = razorpayOrderId,
+                            RazorpaySignature = razorpaySignature
+                        });
+                        await Cart.ClearAsync();
+                        Navigation.NavigateTo($"/order-confirmation/{result.OrderId}");
+                    }
+                }
+
+                @if (deliveryMethod == "HomeDelivery")
+                {
+                    <section class="checkout-section">
+                        <div class="checkout-section-heading"><span>2</span><h2>Delivery address</h2></div>
+                        @if (addresses.Count > 0)
+                        {
+                            <div class="address-list">
+                                @foreach (var address in addresses)
+                                {
+                                    <button type="button"
+                                            class="address-card @(selectedAddressId == address.AddressId ? "selected" : "")"
+                                            @onclick="() => SelectAddressAsync(address)">
+                                        <strong>@address.FullName @(address.IsDefault ? "(Default)" : "")</strong>
+                                        <span>@address.DoorNumber, @address.StreetName</span>
+                                        <span>@address.Area, @address.City, @address.State - @address.PinCode</span>
+                                        <span>@address.MobileNumber</span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                        <label class="checkout-checkbox">
+                            <input type="checkbox" @bind="showAddressForm" />
+                            <span>@(addresses.Count == 0 ? "Add delivery address" : "Use a new address")</span>
+                        </label>
+                        @if (showAddressForm)
+                        {
+                            <EditForm Model="addressForm" OnValidSubmit="SaveAddressAsync" class="address-form">
+                                <DataAnnotationsValidator />
+                                <div class="address-form-grid">
+                                    <label>Full name<InputText @bind-Value="addressForm.FullName" /></label>
+                                    <label>Mobile number<InputText @bind-Value="addressForm.MobileNumber" inputmode="numeric" maxlength="10" /></label>
+                                    <label>Alternate mobile<InputText @bind-Value="addressForm.AlternateMobileNumber" inputmode="numeric" maxlength="10" /></label>
+                                    <label>Door / Flat<InputText @bind-Value="addressForm.DoorNumber" /></label>
+                                    <label>Building / Apartment<InputText @bind-Value="addressForm.BuildingName" /></label>
+                                    <label>Street<InputText @bind-Value="addressForm.StreetName" /></label>
+                                    <label>Area / Locality<InputText @bind-Value="addressForm.Area" /></label>
+                                    <label>Landmark<InputText @bind-Value="addressForm.Landmark" /></label>
+                                    <label>City<InputText @bind-Value="addressForm.City" /></label>
+                                    <label>District<InputText @bind-Value="addressForm.District" /></label>
+                                    <label>State<InputText @bind-Value="addressForm.State" /></label>
+                                    <label>PIN code<InputText @bind-Value="addressForm.PinCode" inputmode="numeric" maxlength="6" /></label>
+                                </div>
+                                <label>Delivery instructions<InputTextArea @bind-Value="addressForm.DeliveryInstructions" /></label>
+                                <label class="checkout-checkbox">
+                                    <InputCheckbox @bind-Value="addressForm.IsDefault" />
+                                    <span>Save as default and in My Addresses</span>
+                                </label>
+                                <button type="submit" class="checkout-secondary" disabled="@isSavingAddress">
+                                    @(isSavingAddress ? "Saving…" : "Save address")
+                                </button>
+                                <ValidationSummary />
+                            </EditForm>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(shippingMessage))
+                        {
+                            <p class="shipping-message @(quote?.IsServiceable == true ? "available" : "unavailable")">@shippingMessage</p>
+                        }
+                    </section>
+                }
+                else
+                {
+                    <section class="checkout-section pickup-details">
+                        <div class="checkout-section-heading"><span>2</span><h2>Shop pickup</h2></div>
+                        <strong>@pickup.Name</strong>
+                        @if (!string.IsNullOrWhiteSpace(pickup.Address)) { <span>@pickup.Address</span> }
+                        @if (!string.IsNullOrWhiteSpace(pickup.ContactNumber)) { <span>Contact: @pickup.ContactNumber</span> }
+                        @if (!string.IsNullOrWhiteSpace(pickup.BusinessHours)) { <span>Hours: @pickup.BusinessHours</span> }
+                        @if (!string.IsNullOrWhiteSpace(pickup.PickupInstructions)) { <span>@pickup.PickupInstructions</span> }
+                        <p class="shipping-message available">Shop pickup always has zero delivery charge.</p>
+                    </section>
+                }
+
+                <section class="checkout-section">
+                    <div class="checkout-section-heading"><span>3</span><h2>Payment method</h2></div>
+                    <div class="payment-options">
+                        <button type="button" class="payment-option @(paymentMethod == "Razorpay" ? "selected" : "")"
+                                @onclick='() => paymentMethod = "Razorpay"'>
+                            <strong>Pay securely online</strong>
+                            <span>Cards, UPI and supported Razorpay methods</span>
+                        </button>
+                        <button type="button" class="payment-option @(paymentMethod == "COD" ? "selected" : "")"
+                                @onclick='() => paymentMethod = "COD"'>
+                            <strong>Cash on delivery</strong>
+                            <span>Pay when your order arrives or is collected</span>
+                        </button>
+                    </div>
+                </section>
+
+                <section class="checkout-section checkout-review">
+                    <div class="checkout-section-heading"><span>4</span><h2>Final review</h2></div>
+                    <p>Delivery: <strong>@(deliveryMethod == "Pickup" ? "Direct shop pickup" : "Home delivery")</strong></p>
+                    <p>Payment: <strong>@(paymentMethod == "COD" ? "Cash on delivery" : "Razorpay secure checkout")</strong></p>
+                </section>
+            </div>
+
+            <aside class="checkout-summary">
+                <h2>Order summary</h2>
+                @foreach (var item in Cart.Cart.Items)
+                {
+                    <div class="checkout-summary-item">
+                        <img src="@item.ImageUrl" alt="" />
+                        <div><strong>@item.ProductName</strong><span>Qty @item.Quantity</span></div>
+                        <strong>₹@item.LineTotal.ToString("N0", IndianCulture)</strong>
+                    </div>
+                }
+                <div class="checkout-summary-row"><span>Subtotal</span><strong>₹@subtotal.ToString("N0", IndianCulture)</strong></div>
+                <div class="checkout-summary-row"><span>Delivery</span><strong>@(shippingFee == 0 ? "Complimentary" : $"₹{shippingFee.ToString("N0", IndianCulture)}")</strong></div>
+                @if (discount > 0)
+                {
+                    <div class="checkout-summary-row"><span>Discount</span><strong>-₹@discount.ToString("N0", IndianCulture)</strong></div>
+                }
+                <div class="checkout-summary-total"><span>Total</span><strong>₹@grandTotal.ToString("N0", IndianCulture)</strong></div>
+                <button type="button" class="checkout-primary" disabled="@isPlacingOrder" @onclick="PlaceOrderAsync">
+                    @(isPlacingOrder ? "Placing order…" : paymentMethod == "COD" ? "Place COD order" : "Pay now")
+                </button>
+            </aside>
+        </div>
+    }
+</section>

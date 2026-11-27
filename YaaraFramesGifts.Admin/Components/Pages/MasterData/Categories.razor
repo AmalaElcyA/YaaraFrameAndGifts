@@ -528,7 +528,7 @@
         [RegularExpression("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", ErrorMessage = "Enter a valid hexadecimal color.")]
         public string AccentColor { get; set; } = string.Empty;
 
-        [Url, StringLength(500)]
+        [StringLength(500)]
         public string ImageUrl { get; set; } = string.Empty;
     }
 }

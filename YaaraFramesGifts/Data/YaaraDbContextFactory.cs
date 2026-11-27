@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace YaaraFramesGifts.Data;
 
@@ -24,6 +25,7 @@ public sealed class YaaraDbContextFactory : IDesignTimeDbContextFactory<YaaraDbC
 
         var options = new DbContextOptionsBuilder<YaaraDbContext>()
             .UseSqlServer(connectionString, sqlServer => sqlServer.MigrationsAssembly("YaaraFramesGifts.Shared"))
+            .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning))
             .Options;
 
         return new YaaraDbContext(options);

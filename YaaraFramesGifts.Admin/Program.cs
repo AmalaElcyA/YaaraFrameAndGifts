@@ -12,21 +12,13 @@ using YaaraFramesGifts.Security;
 using YaaraFramesGifts.Services;
 
 var builder = WebApplication.CreateBuilder(args);
-var mainSettingsDirectory = Path.GetFullPath(
-    Path.Combine(builder.Environment.ContentRootPath, "..", "YaaraFramesGifts"));
-builder.Configuration
-    .AddJsonFile(Path.Combine(mainSettingsDirectory, "appsettings.json"), optional: true, reloadOnChange: true)
-    .AddJsonFile(
-        Path.Combine(mainSettingsDirectory, $"appsettings.{builder.Environment.EnvironmentName}.json"),
-        optional: true,
-        reloadOnChange: true)
-    .AddEnvironmentVariables();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddRazorPages();
 builder.Services.AddControllers();
+builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddDbContext<YaaraDbContext>(options =>
@@ -35,7 +27,7 @@ builder.Services.AddDbContext<YaaraDbContext>(options =>
     if (string.IsNullOrWhiteSpace(connectionString))
     {
         throw new InvalidOperationException(
-            "The main application's DefaultConnection connection string is not configured.");
+            "The Admin app's ConnectionStrings:DefaultConnection is not configured.");
     }
 
     options.UseSqlServer(
@@ -131,6 +123,8 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapControllers();
+app.UseSwagger();
+app.UseSwaggerUI();
 app.MapRazorPages();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

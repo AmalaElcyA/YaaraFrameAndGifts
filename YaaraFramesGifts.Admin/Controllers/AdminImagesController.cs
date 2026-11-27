@@ -16,7 +16,7 @@ public sealed class AdminImagesController(IWebHostEnvironment environment) : Con
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxRequestSizeBytes)]
     public async Task<ActionResult<ImageUploadResponse>> Upload(
-        [FromForm] IFormFile? file,
+        IFormFile? file,
         CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)

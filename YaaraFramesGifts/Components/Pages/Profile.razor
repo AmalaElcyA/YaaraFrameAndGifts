@@ -1,0 +1,291 @@
+@page "/profile"
+@implements IDisposable
+@attribute [Authorize]
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ICustomerProfileService ProfileService
+@inject ICheckoutService CheckoutService
+@inject IConfiguration Configuration
+
+<PageTitle>My Profile | Yaara Frames &amp; Gifts</PageTitle>
+
+<section class="account-page account-profile-page">
+    <div class="profile-card">
+        @if (isLoading)
+        {
+            <p role="status">Loading your profile…</p>
+        }
+        else if (profile is null)
+        {
+            <p class="account-message account-message-error" role="alert">Your profile could not be loaded. Please sign in again.</p>
+            <a class="account-primary-button account-button-link" href="/sign-in">Sign in</a>
+        }
+        else
+        {
+            <div class="profile-heading">
+                @if (!string.IsNullOrWhiteSpace(profile.ProfilePictureUrl))
+                {
+                    <img class="profile-avatar" src="@profile.ProfilePictureUrl" alt="Profile picture" referrerpolicy="no-referrer" />
+                }
+                else
+                {
+                    <div class="profile-avatar profile-avatar-placeholder" aria-hidden="true">
+                        @(profile.FullName.Length > 0 ? profile.FullName[..1].ToUpperInvariant() : "Y")
+                    </div>
+                }
+                <div>
+                    <p class="account-eyebrow">Your Yaara account</p>
+                    <h1>@profile.FullName</h1>
+                </div>
+            </div>
+
+            @if (Saved)
+            {
+                <p class="account-message" role="status">Your profile has been updated.</p>
+            }
+            @if (PhoneSaved)
+            {
+                <p class="account-message" role="status">Your verified mobile number has been updated.</p>
+            }
+            @if (PhoneOtpSent)
+            {
+                <p class="account-message" role="status">A verification code has been sent to the new mobile number.</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+            {
+                <p class="account-message account-message-error" role="alert">@ErrorMessage</p>
+            }
+
+            <dl class="profile-details">
+                <div><dt>Full name</dt><dd>@profile.FullName</dd></div>
+                <div><dt>Email address</dt><dd>@(profile.Email ?? "Not provided") <span class="profile-readonly">Email cannot be changed here</span></dd></div>
+                <div><dt>Mobile number</dt><dd>@(profile.PhoneNumber ?? "Not provided")</dd></div>
+                <div><dt>Login method</dt><dd>@profile.RegistrationMethod</dd></div>
+                <div><dt>Account created</dt><dd>@profile.CreatedAtUtc.ToLocalTime().ToString("MMMM d, yyyy")</dd></div>
+            </dl>
+
+            <section class="profile-section">
+                <h2>My Addresses</h2>
+                @if (addresses.Count == 0)
+                {
+                    <p class="profile-help">You have no saved addresses. You can add one during checkout.</p>
+                }
+                else
+                {
+                    <div class="address-list">
+                        @foreach (var address in addresses)
+                        {
+                            <article class="address-card @(address.IsDefault ? "selected" : "")">
+                                <strong>@address.FullName @(address.IsDefault ? "(Default)" : "")</strong>
+                                <span>@address.DoorNumber, @address.StreetName</span>
+                                <span>@address.Area, @address.City, @address.State - @address.PinCode</span>
+                                <span>@address.MobileNumber</span>
+                                <div class="profile-provider-links">
+                                    @if (!address.IsDefault)
+                                    {
+                                        <button type="button" @onclick="() => SetDefaultAddressAsync(address.AddressId)">Set default</button>
+                                    }
+                                    <button type="button" @onclick="() => DeleteAddressAsync(address.AddressId)">Delete</button>
+                                </div>
+                            </article>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="profile-section">
+                <h2>My Orders</h2>
+                <p class="profile-help">Review order details, payment status, and delivery or pickup status.</p>
+                <a class="account-primary-button account-button-link" href="/my-orders">View order history</a>
+            </section>
+
+            <section class="profile-section">
+                <h2>Edit your profile</h2>
+                <form method="post" action="/auth/profile" enctype="multipart/form-data" class="account-form">
+                    <AntiforgeryToken />
+                    <label for="full-name">Full name</label>
+                    <input id="full-name" name="FullName" type="text" value="@profile.FullName"
+                           maxlength="160" autocomplete="name" required />
+                    <label for="profile-picture">Profile picture <span>(JPG, PNG, or WEBP; up to 2 MB)</span></label>
+                    <input id="profile-picture" name="ProfilePicture" type="file"
+                           accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+                    <button class="account-primary-button" type="submit">Save profile</button>
+                </form>
+            </section>
+
+            <section class="profile-section">
+                <h2>Verify a mobile number</h2>
+                @if (ChallengeId is Guid challengeId && challengeId != Guid.Empty)
+                {
+                    <p class="profile-help">Enter the 6-digit code sent to your new number.</p>
+                    <form method="post" action="/auth/profile/phone/verify" class="account-form">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="ChallengeId" value="@challengeId" />
+                        <label for="phone-otp">Verification code</label>
+                        <input id="phone-otp" name="Code" type="text" inputmode="numeric" autocomplete="one-time-code"
+                               pattern="[0-9]{6}" maxlength="6" required />
+                        <button class="account-primary-button" type="submit">Verify mobile number</button>
+                    </form>
+                    <form method="post" action="/auth/profile/phone/resend" class="account-resend-form">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="ChallengeId" value="@challengeId" />
+                        <button class="account-text-button" type="submit" disabled="@(resendSeconds > 0)">
+                            @(resendSeconds > 0 ? $"Resend code in {resendSeconds}s" : "Resend code")
+                        </button>
+                    </form>
+                }
+                else
+                {
+                    <form method="post" action="/auth/profile/phone/request" class="account-form">
+                        <AntiforgeryToken />
+                        <label for="new-mobile-number">New mobile number</label>
+                        <div class="account-phone-input">
+                            <select name="CountryCode" aria-label="Country calling code">
+                                <option value="+91">India (+91)</option>
+                                <option value="+1">United States / Canada (+1)</option>
+                                <option value="+44">United Kingdom (+44)</option>
+                                <option value="+61">Australia (+61)</option>
+                            </select>
+                            <input id="new-mobile-number" name="MobileNumber" type="tel" inputmode="numeric"
+                                   autocomplete="tel-national" pattern="[0-9]{6,14}" maxlength="14" required />
+                        </div>
+                        <button class="account-primary-button" type="submit">Send verification code</button>
+                    </form>
+                }
+            </section>
+
+            <section class="profile-section">
+                <h2>Connect a sign-in method</h2>
+                <p class="profile-help">Connecting a provider requires signing in to both accounts. We never merge accounts based only on matching email addresses.</p>
+                <div class="profile-provider-links">
+                    @if (GoogleEnabled)
+                    {
+                        <a href="/auth/external/google?link=true&amp;returnUrl=%2Fprofile">Connect Google</a>
+                    }
+                    @if (FacebookEnabled)
+                    {
+                        <a href="/auth/external/facebook?link=true&amp;returnUrl=%2Fprofile">Connect Facebook</a>
+                    }
+                    @if (!GoogleEnabled && !FacebookEnabled)
+                    {
+                        <span class="profile-help">External sign-in providers are not configured.</span>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+</section>
+
+@code {
+    private CustomerProfileResponse? profile;
+    private readonly List<CustomerAddressDto> addresses = [];
+    private bool isLoading = true;
+    private Timer? countdownTimer;
+    private int resendSeconds;
+
+    [SupplyParameterFromQuery(Name = "challenge")]
+    public Guid? ChallengeId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "wait")]
+    public int WaitSeconds { get; set; }
+
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+
+    [SupplyParameterFromQuery(Name = "saved")]
+    public string? SavedValue { get; set; }
+
+    [SupplyParameterFromQuery(Name = "phoneSaved")]
+    public string? PhoneSavedValue { get; set; }
+
+    [SupplyParameterFromQuery(Name = "phoneOtp")]
+    public string? PhoneOtpStatus { get; set; }
+
+    private bool Saved => SavedValue == "1";
+    private bool PhoneSaved => PhoneSavedValue == "1";
+    private bool PhoneOtpSent => PhoneOtpStatus == "sent";
+    private bool GoogleEnabled
+        => !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientSecret"]);
+    private bool FacebookEnabled
+        => !string.IsNullOrWhiteSpace(Configuration["Authentication:Facebook:AppId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Facebook:AppSecret"]);
+    private string? ErrorMessage => Error switch
+    {
+        "profile-invalid" => "Enter a valid name.",
+        "profile-save" => "Your profile could not be saved. Please try again.",
+        "picture-invalid" => "Upload a valid JPG, PNG, or WEBP image no larger than 2 MB.",
+        "invalid-phone" => "Enter a valid mobile number with its country calling code.",
+        "sms-unavailable" => "Text message delivery is unavailable right now. Please try again later.",
+        "phone-in-use" => "That mobile number is already connected to another account.",
+        "invalid-code" => "That code is invalid or expired. Check it and try again.",
+        "otp-wait" => $"Please wait {Math.Max(WaitSeconds, 1)} seconds before requesting another code.",
+        "otp-limit" => "Too many code requests. Please try again later.",
+        "phone-save" => "The verified number could not be saved. Please contact support if this continues.",
+        "provider-link-failed" => "That provider could not be connected to your account.",
+        _ => null
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userId = authenticationState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            profile = await ProfileService.GetAsync(userId, CancellationToken.None);
+            var loadedAddresses = await CheckoutService.GetAddressesAsync(userId, CancellationToken.None);
+            addresses.Clear();
+            addresses.AddRange(loadedAddresses);
+        }
+
+        isLoading = false;
+    }
+
+    protected override void OnParametersSet()
+    {
+        countdownTimer?.Dispose();
+        if (ChallengeId is Guid challengeId && challengeId != Guid.Empty)
+        {
+            resendSeconds = Math.Clamp(WaitSeconds > 0 ? WaitSeconds : 60, 0, 3600);
+            countdownTimer = new Timer(
+                _ => _ = InvokeAsync(() =>
+                {
+                    if (resendSeconds > 0)
+                    {
+                        resendSeconds--;
+                        StateHasChanged();
+                    }
+                }),
+                null,
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(1));
+        }
+    }
+
+    private async Task SetDefaultAddressAsync(int addressId)
+    {
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return;
+        }
+        await CheckoutService.SetDefaultAddressAsync(userId, addressId, CancellationToken.None);
+        var loaded = await CheckoutService.GetAddressesAsync(userId, CancellationToken.None);
+        addresses.Clear();
+        addresses.AddRange(loaded);
+    }
+
+    private async Task DeleteAddressAsync(int addressId)
+    {
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return;
+        }
+        await CheckoutService.DeleteAddressAsync(userId, addressId, CancellationToken.None);
+        addresses.RemoveAll(address => address.AddressId == addressId);
+    }
+
+    public void Dispose() => countdownTimer?.Dispose();
+}

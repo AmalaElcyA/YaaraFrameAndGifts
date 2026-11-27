@@ -1,0 +1,189 @@
+@page "/sign-in"
+@page "/sign-up"
+@implements IDisposable
+@attribute [AllowAnonymous]
+@inject NavigationManager Navigation
+@inject IConfiguration Configuration
+
+<PageTitle>@(IsSignUp ? "Create your account" : "Sign in") | Yaara Frames &amp; Gifts</PageTitle>
+
+<section class="account-page">
+    <div class="account-card">
+        <a class="account-brand" href="/" aria-label="Yaara Frames and Gifts home">
+            <img src="/images/yaara-logo.png" alt="Yaara Frames &amp; Gifts" />
+        </a>
+        <p class="account-eyebrow">Thoughtful gifts, made personal</p>
+        <h1>@(IsSignUp ? "Join Yaara" : "Welcome back")</h1>
+        <p class="account-intro">Sign in or create your account to keep your details and orders together.</p>
+
+        @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+        {
+            <p class="account-message account-message-error" role="alert">@ErrorMessage</p>
+        }
+        else if (OtpSent)
+        {
+            <p class="account-message" role="status">A verification code has been sent to your mobile number.</p>
+        }
+
+        <div class="account-providers">
+            @if (GoogleEnabled)
+            {
+                <a class="account-provider account-provider-google"
+                   href="@($"/auth/external/google?returnUrl={Uri.EscapeDataString(SafeReturnUrl)}")">
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" transform="translate(0 5)" />
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.25 5.48-4.72 7.18l7.63 5.92c4.45-4.1 7.13-10.14 7.13-17.57Z" transform="translate(0 0)" />
+                    <path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.75-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.88.93 7.55 2.56 10.78l7.97-6.19Z" transform="translate(1 0)" />
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.63-5.92c-2.12 1.42-4.84 2.27-8.27 2.27-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" transform="translate(0 -5)" />
+                </svg>
+                <span>Continue with Google</span>
+                </a>
+            }
+            else
+            {
+                <span class="account-provider account-provider-disabled" aria-disabled="true">Google sign-in needs setup</span>
+            }
+            @if (FacebookEnabled)
+            {
+                <a class="account-provider account-provider-facebook"
+                   href="@($"/auth/external/facebook?returnUrl={Uri.EscapeDataString(SafeReturnUrl)}")">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="currentColor" d="M13.5 21v-8.2h2.8l.4-3.2h-3.2V7.5c0-.9.3-1.5 1.6-1.5h1.7V3.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3v2.3H7.3v3.2h2.8V21h3.4Z" />
+                </svg>
+                <span>Continue with Facebook</span>
+                </a>
+            }
+            else
+            {
+                <span class="account-provider account-provider-disabled" aria-disabled="true">Facebook sign-in needs setup</span>
+            }
+        </div>
+
+        <div class="account-divider"><span>or use your mobile number</span></div>
+
+        @if (ChallengeId is Guid challengeId && challengeId != Guid.Empty)
+        {
+            <form method="post" action="/auth/otp/verify" class="account-form">
+                <AntiforgeryToken />
+                <input type="hidden" name="ChallengeId" value="@challengeId" />
+                <input type="hidden" name="ReturnUrl" value="@SafeReturnUrl" />
+                <label for="otp-code">6-digit verification code</label>
+                <input id="otp-code" name="Code" type="text" inputmode="numeric" autocomplete="one-time-code"
+                       pattern="[0-9]{6}" maxlength="6" required />
+                <button class="account-primary-button" type="submit">Verify and continue</button>
+            </form>
+
+            <form method="post" action="/auth/otp/resend" class="account-resend-form">
+                <AntiforgeryToken />
+                <input type="hidden" name="ChallengeId" value="@challengeId" />
+                <input type="hidden" name="ReturnUrl" value="@SafeReturnUrl" />
+                <button class="account-text-button" type="submit" disabled="@(resendSeconds > 0)">
+                    @(resendSeconds > 0 ? $"Resend code in {resendSeconds}s" : "Resend code")
+                </button>
+            </form>
+        }
+        else
+        {
+            <form method="post" action="/auth/otp/request" class="account-form">
+                <AntiforgeryToken />
+                <input type="hidden" name="ReturnUrl" value="@SafeReturnUrl" />
+                <label for="mobile-number">Mobile number</label>
+                <div class="account-phone-input">
+                    <select id="country-code" name="CountryCode" aria-label="Country calling code">
+                        <option value="+91">India (+91)</option>
+                        <option value="+1">United States / Canada (+1)</option>
+                        <option value="+44">United Kingdom (+44)</option>
+                        <option value="+61">Australia (+61)</option>
+                    </select>
+                    <input id="mobile-number" name="MobileNumber" type="tel" inputmode="numeric"
+                           autocomplete="tel-national" pattern="[0-9]{6,14}" maxlength="14" required />
+                </div>
+                <button class="account-primary-button" type="submit">Send verification code</button>
+            </form>
+        }
+
+        <p class="account-switch">
+            @if (IsSignUp)
+            {
+                <span>Already have an account?</span> <a href="@($"/sign-in?returnUrl={Uri.EscapeDataString(SafeReturnUrl)}")">Sign in</a>
+            }
+            else
+            {
+                <span>New to Yaara?</span> <a href="@($"/sign-up?returnUrl={Uri.EscapeDataString(SafeReturnUrl)}")">Create an account</a>
+            }
+        </p>
+        <a class="account-back-link" href="/">Continue browsing as a guest</a>
+    </div>
+</section>
+
+@code {
+    private Timer? countdownTimer;
+    private int resendSeconds;
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery(Name = "challenge")]
+    public Guid? ChallengeId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "otp")]
+    public string? OtpStatus { get; set; }
+
+    [SupplyParameterFromQuery(Name = "wait")]
+    public int WaitSeconds { get; set; }
+
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+
+    private bool IsSignUp => new Uri(Navigation.Uri).AbsolutePath.Equals("/sign-up", StringComparison.OrdinalIgnoreCase);
+    private bool GoogleEnabled
+        => !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientSecret"]);
+    private bool FacebookEnabled
+        => !string.IsNullOrWhiteSpace(Configuration["Authentication:Facebook:AppId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Facebook:AppSecret"]);
+    private bool OtpSent => string.Equals(OtpStatus, "sent", StringComparison.OrdinalIgnoreCase);
+    private string SafeReturnUrl => IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/";
+    private string? ErrorMessage => Error switch
+    {
+        "provider-disabled" => "That sign-in provider is not configured yet. Use your mobile number or try again later.",
+        "account-link-required" => "An account already uses that email. Sign in with its original method, then connect this provider from My Profile.",
+        "sign-in-to-link" => "Sign in before connecting another provider to your account.",
+        "external-failed" => "We could not complete that sign-in. Please try again.",
+        "provider-link-failed" => "That provider could not be connected to your account.",
+        "invalid-phone" => "Enter a valid mobile number with its country calling code.",
+        "sms-unavailable" => "Text message delivery is unavailable right now. Please try again later.",
+        "invalid-code" => "That code is invalid or expired. Check it and try again.",
+        "otp-wait" => $"Please wait {Math.Max(WaitSeconds, 1)} seconds before requesting another code.",
+        "otp-limit" => "Too many code requests. Please try again later.",
+        _ => null
+    };
+
+    private static bool IsLocalUrl(string? url)
+        => !string.IsNullOrWhiteSpace(url)
+            && url[0] == '/'
+            && (url.Length == 1 || (url[1] != '/' && url[1] != '\\'));
+
+    protected override void OnParametersSet()
+    {
+        countdownTimer?.Dispose();
+        if (ChallengeId is Guid challengeId && challengeId != Guid.Empty)
+        {
+            resendSeconds = Math.Clamp(WaitSeconds > 0 ? WaitSeconds : 60, 0, 3600);
+            countdownTimer = new Timer(
+                _ => _ = InvokeAsync(() =>
+                {
+                    if (resendSeconds > 0)
+                    {
+                        resendSeconds--;
+                        StateHasChanged();
+                    }
+                }),
+                null,
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(1));
+        }
+    }
+
+    public void Dispose() => countdownTimer?.Dispose();
+}

@@ -1,0 +1,59 @@
+@page "/my-orders"
+@attribute [Authorize]
+@inject ICheckoutService Checkout
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@using System.Globalization
+
+<PageTitle>My Orders | Yaara Frames &amp; Gifts</PageTitle>
+
+<section class="my-orders section-wrap">
+    <p class="eyebrow">Your Yaara account</p>
+    <h1>My Orders</h1>
+    @if (isLoading)
+    {
+        <p role="status">Loading your orders…</p>
+    }
+    else if (orders.Count == 0)
+    {
+        <div class="checkout-empty"><h2>No orders yet</h2><p>Your thoughtful gifts will appear here.</p><a class="checkout-primary" href="/shop">Start shopping</a></div>
+    }
+    else
+    {
+        <div class="order-history">
+            @foreach (var order in orders)
+            {
+                <article class="order-history-card">
+                    <div class="order-history-heading">
+                        <div><span>Order</span><strong>@order.OrderNumber</strong></div>
+                        <div><span>Placed</span><strong>@order.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</strong></div>
+                        <div><span>Total</span><strong>₹@order.GrandTotal.ToString("N0", IndianCulture)</strong></div>
+                    </div>
+                    <dl class="order-history-details">
+                        <dt>Payment</dt><dd>@(order.PaymentMethod == "COD" ? "Cash on Delivery" : "Razorpay") — @order.PaymentStatus</dd>
+                        <dt>Delivery</dt><dd>@(order.DeliveryMethod == "Pickup" ? "Shop pickup" : "Home delivery")</dd>
+                        <dt>Status</dt><dd>@order.OrderStatus</dd>
+                    </dl>
+                    <a class="checkout-secondary" href="@($"/order-confirmation/{order.OrderId}")">View details</a>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly CultureInfo IndianCulture = CultureInfo.GetCultureInfo("en-IN");
+    private readonly List<OrderSummaryDto> orders = [];
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            var loaded = await Checkout.GetOrdersAsync(userId, CancellationToken.None);
+            orders.AddRange(loaded);
+        }
+        isLoading = false;
+    }
+}

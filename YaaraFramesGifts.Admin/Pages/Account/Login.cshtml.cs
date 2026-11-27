@@ -9,7 +9,9 @@ using YaaraFramesGifts.DTOs;
 
 namespace YaaraFramesGifts.Admin.Pages.Account;
 
-public sealed class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
+public sealed class LoginModel(
+    IHttpClientFactory httpClientFactory,
+    ILogger<LoginModel> logger) : PageModel
 {
     [BindProperty]
     [Required, StringLength(100, MinimumLength = 1)]
@@ -48,7 +50,28 @@ public sealed class LoginModel(IHttpClientFactory httpClientFactory) : PageModel
         {
             if (!loginResponse.IsSuccessStatusCode)
             {
-                ModelState.AddModelError(string.Empty, "Sign-in failed. Check your credentials and administrator access.");
+                if (loginResponse.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    ModelState.AddModelError(
+                        string.Empty,
+                        "Sign-in failed. Check your username, password, and administrator access.");
+                }
+                else if (loginResponse.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+                {
+                    ModelState.AddModelError(
+                        string.Empty,
+                        "Too many sign-in attempts. Wait a minute before trying again.");
+                }
+                else
+                {
+                    logger.LogWarning(
+                        "Admin authentication API returned HTTP {StatusCode} during sign-in.",
+                        (int)loginResponse.StatusCode);
+                    ModelState.AddModelError(
+                        string.Empty,
+                        $"The authentication service returned HTTP {(int)loginResponse.StatusCode}. Try again or check the Admin API logs.");
+                }
+
                 return Page();
             }
 

@@ -1,0 +1,77 @@
+@page "/order-confirmation/{orderId:guid}"
+@attribute [Authorize]
+@inject ICheckoutService Checkout
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@using System.Globalization
+
+<PageTitle>Order confirmation | Yaara Frames &amp; Gifts</PageTitle>
+
+<section class="order-confirmation section-wrap">
+    @if (isLoading)
+    {
+        <p role="status">Loading your confirmation…</p>
+    }
+    else if (order is null)
+    {
+        <h1>Order not found</h1>
+        <p>This order is unavailable or does not belong to your account.</p>
+        <a class="checkout-primary" href="/my-orders">View My Orders</a>
+    }
+    else
+    {
+        <div class="confirmation-heading">
+            <span aria-hidden="true">✓</span>
+            <p class="eyebrow">Thank you for your order</p>
+            <h1>Order @order.OrderNumber</h1>
+            <p>Placed @order.CreatedAtUtc.ToLocalTime().ToString("MMMM d, yyyy 'at' h:mm tt")</p>
+        </div>
+        <div class="confirmation-grid">
+            <section class="confirmation-card">
+                <h2>Items</h2>
+                @foreach (var item in order.Items)
+                {
+                    <div class="confirmation-item">
+                        <img src="@item.ImageUrl" alt="@item.Name" />
+                        <div><strong>@item.Name</strong><span>Quantity @item.Quantity</span></div>
+                        <strong>₹@item.LineTotal.ToString("N0", IndianCulture)</strong>
+                    </div>
+                }
+            </section>
+            <aside class="confirmation-card">
+                <h2>Payment &amp; delivery</h2>
+                <dl class="confirmation-details">
+                    <dt>Subtotal</dt><dd>₹@order.Subtotal.ToString("N0", IndianCulture)</dd>
+                    <dt>Shipping</dt><dd>@(order.ShippingFee == 0 ? "Complimentary" : $"₹{order.ShippingFee.ToString("N0", IndianCulture)}")</dd>
+                    <dt>Total</dt><dd><strong>₹@order.GrandTotal.ToString("N0", IndianCulture)</strong></dd>
+                    <dt>Payment method</dt><dd>@(order.PaymentMethod == "COD" ? "Cash on Delivery" : "Razorpay")</dd>
+                    <dt>Payment status</dt><dd>@order.PaymentStatus</dd>
+                    <dt>Delivery method</dt><dd>@(order.DeliveryMethod == "Pickup" ? "Shop pickup" : "Home delivery")</dd>
+                    <dt>Order status</dt><dd>@order.OrderStatus</dd>
+                </dl>
+                @if (order.DeliveryAddressSnapshot is not null)
+                {
+                    <p class="confirmation-address">@order.DeliveryAddressSnapshot</p>
+                }
+                <a class="checkout-secondary" href="/my-orders">View My Orders</a>
+            </aside>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public Guid OrderId { get; set; }
+    private static readonly CultureInfo IndianCulture = CultureInfo.GetCultureInfo("en-IN");
+    private OrderSummaryDto? order;
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            order = await Checkout.GetOrderAsync(userId, OrderId, CancellationToken.None);
+        }
+        isLoading = false;
+    }
+}

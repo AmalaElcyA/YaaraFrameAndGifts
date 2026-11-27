@@ -1,0 +1,69 @@
+@baseUrl = http://localhost:5029
+@challengeId = 00000000-0000-0000-0000-000000000000
+@antiforgeryToken = replace-with-token-from-the-sign-in-page
+
+### Start Google OAuth (requires configured Google credentials)
+GET {{baseUrl}}/auth/external/google?returnUrl=%2Fprofile
+
+### Start Facebook OAuth (requires configured Facebook credentials)
+GET {{baseUrl}}/auth/external/facebook?returnUrl=%2Fprofile
+
+### Request a mobile OTP
+POST {{baseUrl}}/auth/otp/request
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}&CountryCode=%2B91&MobileNumber=9876543210&ReturnUrl=%2Fprofile
+
+### Verify a mobile OTP (set challengeId from the OTP request redirect)
+POST {{baseUrl}}/auth/otp/verify
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}&ChallengeId={{challengeId}}&Code=123456&ReturnUrl=%2Fprofile
+
+### Resend a mobile OTP
+POST {{baseUrl}}/auth/otp/resend
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}&ChallengeId={{challengeId}}&ReturnUrl=%2Fprofile
+
+### Read current profile (requires customer auth cookie)
+GET {{baseUrl}}/auth/profile
+Cookie: YaaraFramesGifts.Customer.Auth=replace-with-auth-cookie
+
+### Update current profile (multipart form; use the browser form for file uploads)
+POST {{baseUrl}}/auth/profile
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie; YaaraFramesGifts.Customer.Auth=replace-with-auth-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}&FullName=Sample%20Customer
+
+### Request a verified profile phone change
+POST {{baseUrl}}/auth/profile/phone/request
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie; YaaraFramesGifts.Customer.Auth=replace-with-auth-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}&CountryCode=%2B91&MobileNumber=9876543210
+
+### Verify a profile phone change
+POST {{baseUrl}}/auth/profile/phone/verify
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie; YaaraFramesGifts.Customer.Auth=replace-with-auth-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}&ChallengeId={{challengeId}}&Code=123456
+
+### Resend a profile phone-change code
+POST {{baseUrl}}/auth/profile/phone/resend
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie; YaaraFramesGifts.Customer.Auth=replace-with-auth-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}&ChallengeId={{challengeId}}
+
+### Log out (requires customer auth and antiforgery cookies)
+POST {{baseUrl}}/auth/logout
+Content-Type: application/x-www-form-urlencoded
+Cookie: .AspNetCore.Antiforgery=replace-with-antiforgery-cookie; YaaraFramesGifts.Customer.Auth=replace-with-auth-cookie
+
+__RequestVerificationToken={{antiforgeryToken}}

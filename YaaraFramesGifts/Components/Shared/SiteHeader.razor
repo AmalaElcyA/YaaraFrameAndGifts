@@ -10,7 +10,7 @@
 
 <header class="site-header">
     <a class="brand brand-logo-shell" href="/" aria-label="Yaara Frames and Gifts home">
-        <img class="brand-logo" src="/images/yaara-logo.jpg" alt="Yaara Frames &amp; Gifts" />
+        <img class="brand-logo" src="/images/yaara-logo.png" alt="Yaara Frames &amp; Gifts" />
     </a>
 
     <nav class="desktop-site-nav" aria-label="Main navigation">
@@ -21,6 +21,48 @@
     </nav>
 
     <div class="header-actions">
+        <AuthorizeView>
+            <Authorized Context="authContext">
+                @{
+                    var customerName = authContext.User.FindFirstValue(ClaimTypes.GivenName)
+                        ?? authContext.User.Identity?.Name
+                        ?? "My account";
+                    var customerPicture = authContext.User.FindFirstValue("profile_picture");
+                }
+                <details class="header-profile-menu">
+                    <summary aria-label="Profile and account options">
+                        @if (!string.IsNullOrWhiteSpace(customerPicture))
+                        {
+                            <img class="header-profile-avatar" src="@customerPicture" alt="" referrerpolicy="no-referrer" />
+                        }
+                        else
+                        {
+                            <svg class="header-profile-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="1.7" aria-hidden="true">
+                                <circle cx="12" cy="8" r="3.5" />
+                                <path d="M5 20c.5-3.5 3.2-5.5 7-5.5s6.5 2 7 5.5" />
+                            </svg>
+                        }
+                        <span class="header-profile-name">@customerName</span>
+                    </summary>
+                    <div class="header-profile-dropdown">
+                        <span class="header-profile-greeting">Hello, @customerName</span>
+                        <a href="/profile">My Profile</a>
+                        <form method="post" action="/auth/logout">
+                            <AntiforgeryToken />
+                            <button type="submit">Logout</button>
+                        </form>
+                    </div>
+                </details>
+            </Authorized>
+            <NotAuthorized>
+                <div class="header-auth-links">
+                    <a href="/sign-in">Sign in</a>
+                    <a class="header-signup-link" href="/sign-up">Sign up</a>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+
         <a class="header-cart" href="/cart" aria-label="@($"Shopping cart, {Cart.ItemCount} items. View your cart.")">
             <svg class="bag-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
                 <path d="M5 8.5h14l-1 12H6z" />
@@ -64,7 +106,7 @@
     <div class="mobile-nav-heading">
         <a class="brand-logo-shell mobile-nav-brand" href="/" aria-label="Yaara Frames and Gifts home"
            @onclick="CloseMobileMenu">
-            <img class="brand-logo" src="/images/yaara-logo.jpg" alt="Yaara Frames &amp; Gifts" />
+            <img class="brand-logo" src="/images/yaara-logo.png" alt="Yaara Frames &amp; Gifts" />
         </a>
         <button class="mobile-nav-close" aria-label="Close navigation menu" @onclick="CloseMobileMenu">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -78,6 +120,21 @@
         <a href="/#shop" @onclick="CloseMobileMenu"><span>03</span>Shop</a>
         <a href="/#contact" @onclick="CloseMobileMenu"><span>04</span>Contact</a>
     </nav>
+    <div class="mobile-account-links">
+        <AuthorizeView>
+            <Authorized Context="authContext">
+                <a href="/profile" @onclick="CloseMobileMenu">My Profile <span aria-hidden="true">↗</span></a>
+                <form method="post" action="/auth/logout">
+                    <AntiforgeryToken />
+                    <button type="submit">Logout</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a href="/sign-in" @onclick="CloseMobileMenu">Sign in</a>
+                <a href="/sign-up" @onclick="CloseMobileMenu">Create an account</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
     <p class="mobile-nav-note">Thoughtful gifts, made personal <span aria-hidden="true">♡</span></p>
 </aside>
 

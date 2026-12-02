@@ -355,18 +355,23 @@
     gap: 10px;
 }
 
-.profile-provider-links a {
+.profile-provider-links a,
+.profile-provider-links button {
     padding: 10px 14px;
     border: 1px solid #d6e0f0;
     border-radius: 8px;
+    background: transparent;
     color: var(--auth-blue);
     font-size: 13px;
     font-weight: 700;
     text-decoration: none;
+    cursor: pointer;
 }
 
 .profile-provider-links a:hover,
-.profile-provider-links a:focus-visible {
+.profile-provider-links a:focus-visible,
+.profile-provider-links button:hover,
+.profile-provider-links button:focus-visible {
     border-color: var(--auth-blue);
     background: var(--auth-ice);
 }

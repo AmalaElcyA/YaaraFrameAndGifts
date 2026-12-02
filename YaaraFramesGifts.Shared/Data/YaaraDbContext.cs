@@ -97,9 +97,17 @@ public sealed class YaaraDbContext(DbContextOptions<YaaraDbContext> options)
             entity.HasKey(cart => cart.Id);
 
             entity.Property(cart => cart.Id).ValueGeneratedNever();
+            entity.Property(cart => cart.UserId).HasMaxLength(450);
             entity.Property(cart => cart.CreatedAtUtc).HasColumnType("datetime2").IsRequired();
             entity.Property(cart => cart.UpdatedAtUtc).HasColumnType("datetime2").IsRequired();
 
+            entity.HasIndex(cart => cart.UserId)
+                .IsUnique()
+                .HasFilter("[UserId] IS NOT NULL");
+            entity.HasOne(cart => cart.User)
+                .WithOne(user => user.Cart)
+                .HasForeignKey<Cart>(cart => cart.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
             entity.HasMany(cart => cart.Items)
                 .WithOne(cartItem => cartItem.Cart)
                 .HasForeignKey(cartItem => cartItem.CartId)
@@ -183,9 +191,11 @@ public sealed class YaaraDbContext(DbContextOptions<YaaraDbContext> options)
             entity.Property(address => address.AlternateMobileNumber).HasMaxLength(16);
             entity.Property(address => address.PinCode).HasMaxLength(6).IsRequired();
             entity.Property(address => address.Country).HasMaxLength(64).IsRequired();
-            entity.HasIndex(address => address.UserId);
+            entity.HasIndex(address => address.UserId)
+                .IsUnique()
+                .HasFilter("[IsDefault] = 1");
             entity.HasOne(address => address.User)
-                .WithMany()
+                .WithMany(user => user.Addresses)
                 .HasForeignKey(address => address.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
@@ -216,7 +226,7 @@ public sealed class YaaraDbContext(DbContextOptions<YaaraDbContext> options)
             entity.HasIndex(order => order.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
             entity.HasIndex(order => new { order.UserId, order.CreatedAtUtc });
             entity.HasOne(order => order.User)
-                .WithMany()
+                .WithMany(user => user.Orders)
                 .HasForeignKey(order => order.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(order => order.Address)

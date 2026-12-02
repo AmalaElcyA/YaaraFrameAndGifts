@@ -57,6 +57,11 @@ public sealed class CheckoutService(
             dbContext.CustomerAddresses.Add(address);
         }
 
+        var shouldBeDefault = request.IsDefault
+            || addressId is null
+                && !await dbContext.CustomerAddresses.AnyAsync(
+                    item => item.UserId == userId,
+                    cancellationToken);
         address.FullName = request.FullName.Trim();
         address.MobileNumber = request.MobileNumber.Trim();
         address.AlternateMobileNumber = NullIfWhiteSpace(request.AlternateMobileNumber);
@@ -71,10 +76,10 @@ public sealed class CheckoutService(
         address.PinCode = request.PinCode.Trim();
         address.Country = string.IsNullOrWhiteSpace(request.Country) ? "India" : request.Country.Trim();
         address.DeliveryInstructions = NullIfWhiteSpace(request.DeliveryInstructions);
-        address.IsDefault = request.IsDefault;
+        address.IsDefault = shouldBeDefault;
         address.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
-        if (request.IsDefault)
+        if (shouldBeDefault)
         {
             await dbContext.CustomerAddresses
                 .Where(item => item.UserId == userId && item.AddressId != address.AddressId)
@@ -91,8 +96,23 @@ public sealed class CheckoutService(
             .SingleOrDefaultAsync(item => item.AddressId == addressId && item.UserId == userId, cancellationToken);
         if (address is not null)
         {
+            var wasDefault = address.IsDefault;
             dbContext.CustomerAddresses.Remove(address);
             await dbContext.SaveChangesAsync(cancellationToken);
+            if (wasDefault)
+            {
+                var nextDefault = await dbContext.CustomerAddresses
+                    .Where(item => item.UserId == userId)
+                    .OrderBy(item => item.CreatedAtUtc)
+                    .ThenBy(item => item.AddressId)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (nextDefault is not null)
+                {
+                    nextDefault.IsDefault = true;
+                    nextDefault.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+            }
         }
     }
 
@@ -111,12 +131,13 @@ public sealed class CheckoutService(
     }
 
     public async Task<ShippingQuoteDto> QuoteShippingAsync(
+        string userId,
         Guid cartId,
         string deliveryMethod,
         string? pinCode,
         CancellationToken cancellationToken = default)
     {
-        var cart = await LoadCartAsync(cartId, cancellationToken)
+        var cart = await LoadCartAsync(cartId, userId, cancellationToken)
             ?? throw new InvalidOperationException("Cart was not found.");
         var subtotal = cart.Items.Sum(item => item.Product.Price * item.Quantity);
         if (string.Equals(deliveryMethod, "Pickup", StringComparison.OrdinalIgnoreCase))
@@ -183,7 +204,7 @@ public sealed class CheckoutService(
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var cart = await LoadCartAsync(request.CartId, cancellationToken)
+        var cart = await LoadCartAsync(request.CartId, userId, cancellationToken)
             ?? throw new InvalidOperationException("Your cart could not be found.");
         if (cart.Items.Count == 0)
         {
@@ -239,7 +260,12 @@ public sealed class CheckoutService(
             }
         }
 
-        var quote = await QuoteShippingAsync(request.CartId, request.DeliveryMethod, address?.PinCode, cancellationToken);
+        var quote = await QuoteShippingAsync(
+            userId,
+            request.CartId,
+            request.DeliveryMethod,
+            address?.PinCode,
+            cancellationToken);
         if (request.DeliveryMethod == "HomeDelivery" && !quote.IsServiceable)
         {
             throw new InvalidOperationException(quote.Message);
@@ -298,6 +324,7 @@ public sealed class CheckoutService(
                 order.OrderStatus, order.GrandTotal, gatewayOrderId, keyId);
         }
 
+        await ClearUserCartAsync(userId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new PlaceOrderResultDto(order.OrderId, order.OrderNumber, order.PaymentStatus,
             order.OrderStatus, order.GrandTotal, null, null);
@@ -351,6 +378,7 @@ public sealed class CheckoutService(
             return await MapPlaceResultAsync(order, cancellationToken);
         }
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         payment.GatewayPaymentId = request.RazorpayPaymentId;
         payment.PaymentStatus = "Paid";
         payment.TransactionReference = request.RazorpayPaymentId;
@@ -359,6 +387,8 @@ public sealed class CheckoutService(
         order.OrderStatus = "Confirmed";
         order.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await dbContext.SaveChangesAsync(cancellationToken);
+        await ClearUserCartAsync(userId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return await MapPlaceResultAsync(order, cancellationToken);
     }
 
@@ -379,10 +409,36 @@ public sealed class CheckoutService(
         .Include(cart => cart.Items)
         .ThenInclude(item => item.Product);
 
-    private async Task<Cart?> LoadCartAsync(Guid cartId, CancellationToken cancellationToken)
+    private async Task<Cart?> LoadCartAsync(
+        Guid cartId,
+        string userId,
+        CancellationToken cancellationToken)
     {
         return await LoadCartQuery()
-            .SingleOrDefaultAsync(cart => cart.Id == cartId, cancellationToken);
+            .SingleOrDefaultAsync(
+                cart => cart.Id == cartId && cart.UserId == userId,
+                cancellationToken);
+    }
+
+    private async Task ClearUserCartAsync(string userId, CancellationToken cancellationToken)
+    {
+        var cartId = await dbContext.Carts
+            .Where(cart => cart.UserId == userId)
+            .Select(cart => (Guid?)cart.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (cartId is not Guid id)
+        {
+            return;
+        }
+
+        await dbContext.CartItems
+            .Where(item => item.CartId == id)
+            .ExecuteDeleteAsync(cancellationToken);
+        await dbContext.Carts
+            .Where(cart => cart.Id == id)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(cart => cart.UpdatedAtUtc, DateTime.UtcNow),
+                cancellationToken);
     }
 
     private async Task<ShippingRule?> FindShippingRuleAsync(

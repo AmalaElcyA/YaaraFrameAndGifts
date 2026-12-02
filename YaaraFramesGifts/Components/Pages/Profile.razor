@@ -67,7 +67,7 @@
                 <h2>My Addresses</h2>
                 @if (addresses.Count == 0)
                 {
-                    <p class="profile-help">You have no saved addresses. You can add one during checkout.</p>
+                    <p class="profile-help">You have no saved addresses. Add one here or during checkout.</p>
                 }
                 else
                 {
@@ -84,11 +84,51 @@
                                     {
                                         <button type="button" @onclick="() => SetDefaultAddressAsync(address.AddressId)">Set default</button>
                                     }
+                                    <button type="button" @onclick="() => BeginEditAddress(address)">Edit</button>
                                     <button type="button" @onclick="() => DeleteAddressAsync(address.AddressId)">Delete</button>
                                 </div>
                             </article>
                         }
                     </div>
+                }
+                @if (!string.IsNullOrWhiteSpace(addressError))
+                {
+                    <p class="account-message account-message-error" role="alert">@addressError</p>
+                }
+                <div class="profile-provider-links">
+                    <button type="button" @onclick="BeginNewAddress">Add delivery address</button>
+                </div>
+                @if (showAddressForm)
+                {
+                    <EditForm Model="addressForm" OnValidSubmit="SaveAddressAsync" class="account-form address-form profile-address-form">
+                        <DataAnnotationsValidator />
+                        <div class="address-form-grid">
+                            <label>Full name<InputText @bind-Value="addressForm.FullName" /></label>
+                            <label>Mobile number<InputText @bind-Value="addressForm.MobileNumber" inputmode="numeric" maxlength="10" /></label>
+                            <label>Alternate mobile<InputText @bind-Value="addressForm.AlternateMobileNumber" inputmode="numeric" maxlength="10" /></label>
+                            <label>Door / Flat<InputText @bind-Value="addressForm.DoorNumber" /></label>
+                            <label>Building / Apartment<InputText @bind-Value="addressForm.BuildingName" /></label>
+                            <label>Street<InputText @bind-Value="addressForm.StreetName" /></label>
+                            <label>Area / Locality<InputText @bind-Value="addressForm.Area" /></label>
+                            <label>Landmark<InputText @bind-Value="addressForm.Landmark" /></label>
+                            <label>City<InputText @bind-Value="addressForm.City" /></label>
+                            <label>District<InputText @bind-Value="addressForm.District" /></label>
+                            <label>State<InputText @bind-Value="addressForm.State" /></label>
+                            <label>PIN code<InputText @bind-Value="addressForm.PinCode" inputmode="numeric" maxlength="6" /></label>
+                        </div>
+                        <label>Delivery instructions<InputTextArea @bind-Value="addressForm.DeliveryInstructions" /></label>
+                        <label class="checkout-checkbox">
+                            <InputCheckbox @bind-Value="addressForm.IsDefault" />
+                            <span>Set as default delivery address</span>
+                        </label>
+                        <div class="profile-provider-links">
+                            <button type="submit" disabled="@isSavingAddress">
+                                @(isSavingAddress ? "Saving…" : editingAddressId is null ? "Add address" : "Save changes")
+                            </button>
+                            <button type="button" @onclick="CancelAddressEdit">Cancel</button>
+                        </div>
+                        <ValidationSummary />
+                    </EditForm>
                 }
             </section>
 
@@ -178,7 +218,12 @@
 @code {
     private CustomerProfileResponse? profile;
     private readonly List<CustomerAddressDto> addresses = [];
+    private CustomerAddressRequest addressForm = new();
+    private int? editingAddressId;
     private bool isLoading = true;
+    private bool showAddressForm;
+    private bool isSavingAddress;
+    private string? addressError;
     private Timer? countdownTimer;
     private int resendSeconds;
 
@@ -273,6 +318,81 @@
         var loaded = await CheckoutService.GetAddressesAsync(userId, CancellationToken.None);
         addresses.Clear();
         addresses.AddRange(loaded);
+    }
+
+    private void BeginNewAddress()
+    {
+        editingAddressId = null;
+        addressError = null;
+        addressForm = new CustomerAddressRequest { IsDefault = addresses.Count == 0 };
+        showAddressForm = true;
+    }
+
+    private void BeginEditAddress(CustomerAddressDto address)
+    {
+        editingAddressId = address.AddressId;
+        addressError = null;
+        addressForm = new CustomerAddressRequest
+        {
+            FullName = address.FullName,
+            MobileNumber = address.MobileNumber,
+            AlternateMobileNumber = address.AlternateMobileNumber,
+            DoorNumber = address.DoorNumber,
+            BuildingName = address.BuildingName,
+            StreetName = address.StreetName,
+            Area = address.Area,
+            Landmark = address.Landmark,
+            City = address.City,
+            District = address.District,
+            State = address.State,
+            PinCode = address.PinCode,
+            Country = address.Country,
+            DeliveryInstructions = address.DeliveryInstructions,
+            IsDefault = address.IsDefault
+        };
+        showAddressForm = true;
+    }
+
+    private async Task SaveAddressAsync()
+    {
+        isSavingAddress = true;
+        addressError = null;
+        try
+        {
+            var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                addressError = "Your sign-in expired. Sign in again to save this address.";
+                return;
+            }
+
+            await CheckoutService.SaveAddressAsync(
+                userId,
+                addressForm,
+                editingAddressId,
+                CancellationToken.None);
+            var loaded = await CheckoutService.GetAddressesAsync(userId, CancellationToken.None);
+            addresses.Clear();
+            addresses.AddRange(loaded);
+            showAddressForm = false;
+            editingAddressId = null;
+        }
+        catch (InvalidOperationException exception)
+        {
+            addressError = exception.Message;
+        }
+        finally
+        {
+            isSavingAddress = false;
+        }
+    }
+
+    private void CancelAddressEdit()
+    {
+        showAddressForm = false;
+        editingAddressId = null;
+        addressError = null;
     }
 
     private async Task DeleteAddressAsync(int addressId)

@@ -93,6 +93,7 @@ public sealed class CheckoutController(
         CancellationToken cancellationToken = default)
     {
         return Ok(await checkoutService.QuoteShippingAsync(
+            CurrentUserId,
             cartId, deliveryMethod, pinCode, cancellationToken));
     }
 
@@ -191,12 +192,32 @@ public sealed class CheckoutController(
                     }
                     if (string.Equals(status, "captured", StringComparison.OrdinalIgnoreCase))
                     {
+                        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+                            cancellationToken);
                         payment.PaymentStatus = "Paid";
                         payment.UpdatedAtUtc = DateTimeOffset.UtcNow;
                         payment.Order.PaymentStatus = "Paid";
                         payment.Order.OrderStatus = "Confirmed";
                         payment.Order.UpdatedAtUtc = DateTimeOffset.UtcNow;
                         await dbContext.SaveChangesAsync(cancellationToken);
+
+                        var cartId = await dbContext.Carts
+                            .Where(cart => cart.UserId == payment.Order.UserId)
+                            .Select(cart => (Guid?)cart.Id)
+                            .SingleOrDefaultAsync(cancellationToken);
+                        if (cartId is Guid ownedCartId)
+                        {
+                            await dbContext.CartItems
+                                .Where(item => item.CartId == ownedCartId)
+                                .ExecuteDeleteAsync(cancellationToken);
+                            await dbContext.Carts
+                                .Where(cart => cart.Id == ownedCartId)
+                                .ExecuteUpdateAsync(
+                                    setters => setters.SetProperty(cart => cart.UpdatedAtUtc, DateTime.UtcNow),
+                                    cancellationToken);
+                        }
+
+                        await transaction.CommitAsync(cancellationToken);
                     }
                 }
             }

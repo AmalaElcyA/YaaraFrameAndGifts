@@ -78,6 +78,7 @@
                     private decimal discount;
                     private decimal grandTotal;
                     private string? userId;
+                    private readonly string idempotencyKey = $"checkout-{Guid.NewGuid():N}";
                     private DotNetObjectReference<CheckoutPage>? dotNetRef;
 
                     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -196,7 +197,7 @@
                             ? addresses.FirstOrDefault(address => address.AddressId == selectedAddressId)?.PinCode
                             : addressForm.PinCode;
                         quote = await Checkout.QuoteShippingAsync(
-                            Cart.Cart.Id, deliveryMethod, pinCode, CancellationToken.None);
+                            userId!, Cart.Cart.Id, deliveryMethod, pinCode, CancellationToken.None);
                         shippingFee = quote.ShippingFee;
                         discount = 0m;
                         grandTotal = subtotal + shippingFee - discount;
@@ -229,12 +230,12 @@
                                     && selectedAddressId is null
                                     && addressForm.IsDefault,
                                 PaymentMethod = paymentMethod,
-                                IdempotencyKey = $"checkout-{Cart.Cart.Id:D}"
+                                IdempotencyKey = idempotencyKey
                             };
                             var result = await Checkout.PlaceOrderAsync(userId!, request, CancellationToken.None);
                             if (paymentMethod == "COD")
                             {
-                                await Cart.ClearAsync();
+                                await Cart.RefreshAsync();
                                 Navigation.NavigateTo($"/order-confirmation/{result.OrderId}");
                                 return;
                             }
@@ -276,7 +277,7 @@
                             RazorpayOrderId = razorpayOrderId,
                             RazorpaySignature = razorpaySignature
                         });
-                        await Cart.ClearAsync();
+                        await Cart.RefreshAsync();
                         Navigation.NavigateTo($"/order-confirmation/{result.OrderId}");
                     }
                 }
